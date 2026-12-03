@@ -1,13 +1,12 @@
 
 
 #include "asset_store.hpp"
-#include "asset_store_common.hpp"
+#include "assets_common.hpp"
 #include "core.hpp"
 #include "i_graphics_device.hpp"
 #include "logger.hpp"
 #include "filesystem.hpp"
 #include "log_entry.hpp"
-#include "scope_guard.hpp"
 #include "tempor.h"
 
 #include <fastgltf/core.hpp>
@@ -16,42 +15,24 @@
 
 #include <mutex>
 #include <stdexcept>
-
+#include <atomic>
+#include <vector>
+#include <cstddef>
 
 
 AssetStore::AssetStore(Logger logger, Filesystem& rFileSys, std::atomic<TprResult>& rRunResult)
     : mLogger(logger), mrFileSys(rFileSys), mrRunResult(rRunResult) {}
-
-TprResult AssetStore::init(IGraphicsDevice* pGDev) {
-    std::lock_guard<std::mutex> lock(mMutex);
-    assert(!mInitialised);
-    mpGDev = pGDev;
-    mInitialised = true;
-    return TPR_SUCCESS;
-}
 
 AssetStore::~AssetStore() noexcept {}
 
 
 expected<TprMesh, TprResult> AssetStore::createMesh(const TprMeshCreateInfo& info) noexcept {
     std::lock_guard<std::mutex> lock(mMutex);
-    assert(mInitialised);
     try {
         auto snapshotExp = mrFileSys.cloneFile(info.data, TPR_CLONE_FILE_SNAPSHOT_FLAG_BIT);
         if (!snapshotExp) return unexpected(snapshotExp.error());
         auto snapshot = snapshotExp.value();
-        auto size = mrFileSys.fileSize(snapshot);
-        if (!size) return unexpected(size.error());
-        if (size.value() == 0) return unexpected(TPR_ERROR_INVALID_VALUE);
-        std::vector<std::byte> data(size.value());
-        if (auto r = mrFileSys.readFile(snapshot, 0, data.size(), data.data()); r) return unexpected(r);
-
-        auto gltfDataExp = fastgltf::GltfDataBuffer::FromBytes(data.data(), data.size());
-        if (gltfDataExp.error() != fastgltf::Error::None) {
-            mLogger.error() << "fastgltf::GltfDataBuffer::FromBytes failed: " << fastgltf::getErrorMessage(gltfDataExp.error());
-            return unexpected(TPR_UNKNOWN_ERROR);
-        }
-        auto& gltfData = gltfDataExp.get();
+        GltfTprFileReader gltfData{snapshot, mrFileSys};
 
         fastgltf::Parser gltfParser{};
         // TODO: add support for in-memory binary chunks
@@ -64,6 +45,8 @@ expected<TprMesh, TprResult> AssetStore::createMesh(const TprMeshCreateInfo& inf
 
         if (info.index >= gltfLibrary.meshes.size()) return unexpected(TPR_ERROR_INVALID_VALUE);
         const auto& meshData = gltfLibrary.meshes[info.index];
+        
+        // ITODO
 
         uint32_t totalPrimitiveCount = meshData.primitives.size();
         uint32_t totalIndexCount = 0;
@@ -145,7 +128,7 @@ expected<TprMesh, TprResult> AssetStore::createMesh(const TprMeshCreateInfo& inf
             }
         }
 
-        entry.id = MeshIdentity(mMeshEntryCounter);
+        entry.id = MeshWrapper(mMeshEntryCounter);
         mMeshEntryMap.insert_or_assign(entry.id, handle.entry);
         mMeshEntryCounter++;
 
@@ -166,34 +149,9 @@ expected<TprMesh, TprResult> AssetStore::createMesh(const TprMeshCreateInfo& inf
 
 }
 
-expected<TprMesh, TprResult> AssetStore::createMeshCapability(TprMesh mesh, TprMeshCapabilityFlags mask) noexcept {
-    if (get_basic_handle_type(mesh) != handle_type::mesh) return unexpected(TPR_ERROR_INVALID_VALUE);
-    std::lock_guard<std::mutex> lock(mMutex);
-    assert(mInitialised);
-    try {
-        auto it = mMeshes.find(get_basic_handle_index(mesh));
-        if (it == mMeshes.end()) return unexpected(TPR_ERROR_INVALID_VALUE);
-        mMeshes.insert_or_assign(mMeshHandleCounter, MeshHandle{it->second.capability & mask, it->second.entry});
-        mLogger.debug() << "Created Mesh capability " << mMeshHandleCounter;
-        TprMesh h = construct_basic_handle<TprMesh>(mMeshHandleCounter, 0, handle_type::mesh);
-        mMeshHandleCounter++;
-        return h;
-
-    } catch (const std::runtime_error& e) {
-        mLogger.panic() << "Exception: " << e.what();
-        mrRunResult.store(TPR_PANIC);
-        return unexpected(TPR_PANIC);
-    } catch (...) {
-        mLogger.panic() << "Unknown exception";
-        mrRunResult.store(TPR_PANIC);
-        return unexpected(TPR_PANIC);
-    }
-}
-
 void AssetStore::destroyMesh(TprMesh mesh) noexcept {
     if (get_basic_handle_type(mesh) != handle_type::mesh) return;
     std::lock_guard<std::mutex> lock(mMutex);
-    assert(mInitialised);
     try {
         if (get_basic_handle_index(mesh) > mMeshHandleCounter) return;
         auto it = mMeshes.find(get_basic_handle_index(mesh));
@@ -218,89 +176,11 @@ void AssetStore::destroyMesh(TprMesh mesh) noexcept {
 }
 
 
-TprResult AssetStore::requireMeshLoaded(TprMesh handle) noexcept {
-    std::unique_lock<std::mutex> lock(mMutex);
-    assert(mInitialised);
-    try {
-        if (get_basic_handle_type(handle) != handle_type::mesh) return TPR_ERROR_INVALID_VALUE;
-        if (get_basic_handle_index(handle) > mMeshHandleCounter) return TPR_ERROR_INVALID_VALUE;
-        auto it = mMeshes.find(get_basic_handle_index(handle));
-        if (it == mMeshes.end()) return TPR_ERROR_INVALID_VALUE;
-        auto entry = it->second.entry;
-        entry->requiredLoadedCounter++;
-        {
-            unlock_guard unlock(lock);
-            if (entry->requiredLoadedCounter == 1) {
-                if (auto r = mpGDev->loadMesh(entry->id); r != TPR_SUCCESS) {
-                    return r;
-                }
-            }
-        }
-        return TPR_SUCCESS;
-
-    } catch (const std::runtime_error& e) {
-        mLogger.panic() << "Exception: " << e.what();
-        mrRunResult.store(TPR_PANIC);
-        return TPR_PANIC;
-    } catch (...) {
-        mLogger.panic() << "Unknown exception";
-        mrRunResult.store(TPR_PANIC);
-        return TPR_PANIC;
-    }
-}
-
-TprResult AssetStore::unrequireMeshLoaded(TprMesh mesh) noexcept {
+expected<MeshWrapper, TprResult> AssetStore::getMeshWrapper(TprMesh mesh) {
     std::lock_guard<std::mutex> lock(mMutex);
-    assert(mInitialised);
-    try {
-        if (get_basic_handle_type(mesh) != handle_type::mesh) return TPR_ERROR_INVALID_VALUE;
-        if (get_basic_handle_index(mesh) > mMeshHandleCounter) return TPR_ERROR_INVALID_VALUE;
-        auto it = mMeshes.find(get_basic_handle_index(mesh));
-        if (it == mMeshes.end()) return TPR_ERROR_INVALID_VALUE;
-        auto& entry = it->second.entry;
-        if (entry->requiredLoadedCounter == 1) {
-            if (auto r = unloadMesh(*entry.get()); r != TPR_SUCCESS) {
-                return r;
-            }
-        }
-        entry->requiredLoadedCounter--;
-        return TPR_SUCCESS;
-        
-    } catch (const std::runtime_error& e) {
-        mLogger.panic() << "Exception: " << e.what();
-        mrRunResult.store(TPR_PANIC);
-        return TPR_PANIC;
-    } catch (...) {
-        mLogger.panic() << "Unknown exception";
-        mrRunResult.store(TPR_PANIC);
-        return TPR_PANIC;
-    }
-}
-
-TprResult AssetStore::unloadMesh(MeshEntry& mesh) {
-    if (mesh.requiredLoadedCounter != 0) {
-        if (auto r = mpGDev->unloadMesh(mesh.id); r != TPR_SUCCESS) {
-            return r;
-        }
-    }
-    return TPR_SUCCESS;
-}
-
-
-expected<MeshIdentity, TprResult> AssetStore::getMeshIdentity(TprMesh mesh) {
-    std::lock_guard<std::mutex> lock(mMutex);
-    assert(mInitialised);
     if (get_basic_handle_type(mesh) != handle_type::mesh) return unexpected(TPR_ERROR_INVALID_VALUE);
     auto it = mMeshes.find(get_basic_handle_index(mesh));
     if (it == mMeshes.end()) return unexpected(TPR_ERROR_INVALID_VALUE);
     if (it->second.entry->requiredLoadedCounter == 0) return unexpected(TPR_ERROR_INVALID_VALUE);  // mesh isn't loaded
     return it->second.entry->id;
-}
-
-expected<const MeshData*, TprResult> AssetStore::getMesh(MeshIdentity id) {
-    std::lock_guard<std::mutex> lock(mMutex);
-    assert(mInitialised);
-    auto it = mMeshEntryMap.find(id);
-    if (it == mMeshEntryMap.end()) return unexpected(TPR_ERROR_INVALID_VALUE);
-    return &it->second->data;
 }

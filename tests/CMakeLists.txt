@@ -1,3 +1,7 @@
-add_executable(mat_tests mat/interval_union.cpp)
-target_link_libraries(mat_tests PRIVATE common)
-add_test(NAME mat_tests COMMAND mat_tests)
+add_executable(interval_union_test mat/interval_union.cpp)
+target_link_libraries(interval_union_test PRIVATE common)
+add_test(NAME interval_union_test COMMAND interval_union_test)
+
+add_executable(contiguous_layout_test mat/contiguous_layout.cpp)
+target_link_libraries(contiguous_layout_test PRIVATE common)
+add_test(NAME contiguous_layout_test COMMAND contiguous_layout_test)

@@ -1,6 +1,6 @@
 
-#ifndef INTERVAL_UNION_HPP_
-#define INTERVAL_UNION_HPP_
+#ifndef LIB_MAT_INTERVAL_UNION_HPP_
+#define LIB_MAT_INTERVAL_UNION_HPP_
 
 #include <algorithm>
 #include <concepts>
@@ -23,14 +23,15 @@ namespace mat {
         private:
             B m_begin{};
             B m_end{};
-            bool m_first_included{};
-            bool m_last_included{};
+            bool m_first_included = true;
+            bool m_last_included = false;
         public:
             using boundary_type = B;
 
             constexpr static interval<B> empty_set() noexcept { return interval<B>{}; }
 
             constexpr interval() noexcept = default;
+            constexpr interval(B size) noexcept : m_end(size) { assert(B > B{}); }
             constexpr interval(B begin, B end, bool first_included = true, bool last_included = false) noexcept
                 : m_begin(begin), m_end(end), m_first_included(first_included), m_last_included(last_included) {
                 assert(end >= begin);
@@ -82,17 +83,33 @@ namespace mat {
                 );
             }
 
-            constexpr interval<B>& operator>>(B offset) noexcept {
+            constexpr interval<B>& operator>>=(B offset) noexcept {
                 assert(offset <= std::numeric_limits<B>::max() - end());
                 m_begin += offset;
                 m_end += offset;
                 return *this;
             }
-            constexpr interval<B>& operator<<(B offset) noexcept {
+            constexpr interval<B>& operator<<=(B offset) noexcept {
                 assert(offset <= begin() - std::numeric_limits<B>::lowest());
                 m_begin -= offset;
                 m_end -= offset;
                 return *this;
+            }
+            constexpr interval<B> operator>>(B offset) noexcept {
+                interval<B> result = *this;
+                result >>= offset;
+                return result;
+            }
+            constexpr interval<B> operator<<(B offset) noexcept {
+                interval<B> result = *this;
+                result <<= offset;
+                return result;
+            }
+            constexpr void set_offset(B offset) noexcept {
+                assert(offset <= std::numeric_limits<B>::max() - length());
+                auto len = length();
+                m_begin = offset;
+                m_end = m_begin + len;
             }
 
             constexpr interval<B>& merge_with(const interval<B>& other) noexcept {
@@ -250,15 +267,25 @@ namespace mat {
             constexpr auto erase(const_iterator begin, const_iterator end) { return m_data.erase(begin, end); }
             constexpr void clear() { m_data.clear(); }
 
-            constexpr interval_union<B>& operator>>(B offset) noexcept {
+            constexpr interval_union<B>& operator>>=(B offset) noexcept {
                 assert(offset <= std::numeric_limits<B>::max() - end());
                 for (auto& el : m_data) el >> offset;
                 return *this;
             }
-            constexpr interval_union<B>& operator<<(B offset) noexcept {
+            constexpr interval_union<B>& operator<<=(B offset) noexcept {
                 assert(offset <= begin() - std::numeric_limits<B>::lowest());
                 for (auto& el : m_data) el << offset;
                 return *this;
+            }
+            constexpr interval_union<B> operator>>(B offset) noexcept {
+                interval_union<B> result = *this;
+                result >>= offset;
+                return result;
+            }
+            constexpr interval_union<B> operator<<(B offset) noexcept {
+                interval_union<B> result = *this;
+                result <<= offset;
+                return result;
             }
 
 
@@ -430,6 +457,8 @@ namespace mat {
             constexpr operator interval<size_t>() const noexcept { return set(); }
             constexpr operator view_interval<const T>() const noexcept { return view_interval<const T>(m_data.begin(), m_data.end()); }
 
+            constexpr std::span<T> span() const noexcept { return m_data; }
+
             constexpr auto begin() noexcept { return m_data.begin(); }
             constexpr auto begin() const noexcept { return m_data.begin(); }
             constexpr auto cbegin() const noexcept { return m_data.cbegin(); }
@@ -450,7 +479,7 @@ namespace mat {
             constexpr const T& back() const noexcept { return m_data.back(); }
 
             constexpr T* data() noexcept { return m_data.data(); }
-            constexpr T* data() const noexcept { return m_data.data(); }
+            constexpr const T* data() const noexcept { return m_data.data(); }
 
             constexpr T& operator[](size_t index) noexcept {
                 assert(contains(index));
@@ -511,15 +540,29 @@ namespace mat {
                 );
             }
 
-            constexpr view_interval<T>& operator>>(size_t offset) noexcept {
+            constexpr view_interval<T>& operator>>=(size_t offset) noexcept {
                 assert(offset <= std::numeric_limits<size_t>::max() - end());
                 m_begin += offset;
                 return *this;
             }
-            constexpr view_interval<T>& operator<<(size_t offset) noexcept {
+            constexpr view_interval<T>& operator<<=(size_t offset) noexcept {
                 assert(offset <= begin());
                 m_begin -= offset;
                 return *this;
+            }
+            constexpr view_interval<T>& operator>>(size_t offset) noexcept {
+                view_interval<T> result = *this;
+                result >>= offset;
+                return result;
+            }
+            constexpr view_interval<T>& operator<<(size_t offset) noexcept {
+                view_interval<T> result = *this;
+                result <<= offset;
+                return result;
+            }
+            constexpr void set_offset(size_t offset) noexcept {
+                assert(offset <= std::numeric_limits<size_t>::max() - length());
+                m_begin = offset;
             }
     };
 
@@ -614,6 +657,9 @@ namespace mat {
                 assert(contains(index));
                 return m_container[index - set_begin()];
             }
+            
+            constexpr void resize(size_t n) { m_container.resize(n); }
+            constexpr void resize(size_t n, T value) { m_container.resize(n, value); }
 
             constexpr size_t set_begin() const noexcept { return m_begin; }
             constexpr size_t set_end() const noexcept { return m_begin + m_container.size(); }
@@ -665,15 +711,29 @@ namespace mat {
                 );
             }
 
-            constexpr data_interval<T, C>& operator>>(size_t offset) noexcept {
+            constexpr data_interval<T, C>& operator>>=(size_t offset) noexcept {
                 assert(offset <= std::numeric_limits<size_t>::max() - end());
                 m_begin += offset;
                 return *this;
             }
-            constexpr data_interval<T, C>& operator<<(size_t offset) noexcept {
+            constexpr data_interval<T, C>& operator<<=(size_t offset) noexcept {
                 assert(offset <= begin());
                 m_begin -= offset;
                 return *this;
+            }
+            constexpr data_interval<T, C>& operator>>(size_t offset) noexcept {
+                data_interval<T, C> result = *this;
+                result >>= offset;
+                return result;
+            }
+            constexpr data_interval<T, C>& operator<<(size_t offset) noexcept {
+                data_interval<T, C> result = *this;
+                result <<= offset;
+                return result;
+            }
+            constexpr void set_offset(size_t offset) noexcept {
+                assert(offset <= std::numeric_limits<size_t>::max() - length());
+                m_begin = offset;
             }
 
 
@@ -1183,15 +1243,25 @@ namespace mat {
             constexpr auto erase(const_iterator begin, const_iterator end) { return m_data.erase(begin, end); }
             constexpr void clear() { m_data.clear(); }
 
-            constexpr data_interval_union<T, C>& operator>>(size_t offset) noexcept {
+            constexpr data_interval_union<T, C>& operator>>=(size_t offset) noexcept {
                 assert(offset <= std::numeric_limits<size_t>::max() - end());
                 for (auto& el : m_data) el >> offset;
                 return *this;
             }
-            constexpr data_interval_union<T, C>& operator<<(size_t offset) noexcept {
+            constexpr data_interval_union<T, C>& operator<<=(size_t offset) noexcept {
                 assert(offset <= begin());
                 for (auto& el : m_data) el << offset;
                 return *this;
+            }
+            constexpr data_interval_union<T, C>& operator>>(size_t offset) noexcept {
+                data_interval_union<T, C> result = *this;
+                result >>= offset;
+                return result;
+            }
+            constexpr data_interval_union<T, C>& operator<<(size_t offset) noexcept {
+                data_interval_union<T, C> result = *this;
+                result <<= offset;
+                return result;
             }
 
 
@@ -1496,4 +1566,11 @@ namespace mat {
 }
 
 
-#endif  // INTERVAL_UNION_HPP_
+template <typename T, typename B = size_t>
+requires std::is_integral_v<B>
+inline constexpr mat::view_interval<T> operator+(T* base, mat::interval<B> interval) {
+    return mat::view_interval<T>{base + interval.set_begin(), base + interval.set_end(), interval.set_begin()};
+}
+
+
+#endif  // LIB_MAT_INTERVAL_UNION_HPP_

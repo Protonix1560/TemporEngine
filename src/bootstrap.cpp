@@ -44,8 +44,6 @@ int main(int argc, char* argv[]) {
     const char* clear_ansi = "";
 
     try {
-        std::ios::sync_with_stdio(false);
-
         arg_parser parser{};
 
         auto root_h = parser.define_flag(

@@ -5,5 +5,6 @@ Diagnostics:
     Add: [bugprone-*, performance-*]
     Remove:
       - bugprone-throwing-static-initialization
+      - bugprone-easily-swappable-parameters
   UnusedIncludes: Strict
   MissingIncludes: Strict

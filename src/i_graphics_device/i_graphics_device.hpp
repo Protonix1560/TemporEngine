@@ -43,49 +43,46 @@ class IGraphicsDevice {
     public:
         IGraphicsDevice() = default;
         virtual ~IGraphicsDevice() noexcept = default;
-
         virtual TprResult init() = 0;
 
         virtual expected<TprDepthDomain, TprResult> createDepthDomain(const TprDepthDomainCreateInfo& info) noexcept = 0;
         virtual expected<TprDepthDomain, TprResult> createDepthDomainCapability(TprDepthDomain domain, TprDepthDomainCapabilityFlags mask) noexcept = 0;
         virtual void destroyDepthDomain(TprDepthDomain domain) noexcept = 0;
-
         virtual expected<TprRenderTarget, TprResult> createRenderTarget(const TprRenderTargetCreateInfo& info) noexcept = 0;
         virtual expected<TprRenderTarget, TprResult> createRenderTargetCapability(TprRenderTarget target, TprRenderTargetCapabilityFlags mask) noexcept = 0;
         virtual void destroyRenderTarget(TprRenderTarget target) noexcept = 0;
-
         virtual expected<TprRenderTargetSet, TprResult> createRenderTargetSet(const TprRenderTargetSetCreateInfo& info) noexcept = 0;
         virtual expected<TprRenderTargetSet, TprResult> createRenderTargetSetCapability(TprRenderTargetSet set, TprRenderTargetSetCapabilityFlags mask) noexcept = 0;
         virtual void destroyRenderTargetSet(TprRenderTargetSet set) noexcept = 0;
-
         virtual expected<TprEntityImage, TprResult> createEntityImage(const TprEntityImageCreateInfo& info) noexcept = 0;
         virtual expected<TprEntityImage, TprResult> createEntityImageCapability(TprEntityImage image, TprEntityImageCapabilityFlags mask) noexcept = 0;
         virtual void destroyEntityImage(TprEntityImage image) noexcept = 0;
-
         virtual TprJob getRenderJob() noexcept = 0;
         virtual TprJob getRenderSignalJob() noexcept = 0;
         virtual TprComponent getComponentRenderable() noexcept = 0;
 
-        // =========== Windowing-specific API ===========
-        virtual TprResult registerWindow(WindowIdentity id) = 0;
-        virtual void unregisterWindow(WindowIdentity id) = 0;
-
-        // ========== Asset Store-specific API ==========
-        virtual TprResult loadMesh(MeshIdentity id) = 0;
-        virtual TprResult unloadMesh(MeshIdentity id) = 0;
+        virtual TprResult registerWindow(TprWindow window) noexcept = 0;
+        virtual void unregisterWindow(TprWindow window) noexcept = 0;
 };
 
-using PGraphicsDevice = std::unique_ptr<IGraphicsDevice>;
+REGISTER_TYPE_NAME_S(IGraphicsDevice, "GDev");
+REGISTER_TYPE_NAME_S(std::unique_ptr<IGraphicsDevice>, "GDev");
 
-REGISTER_TYPE_NAME_S(PGraphicsDevice, "GDev");
 
+struct GraphicsDeviceArgs {
+    const Logger& logger;
+    Filesystem& rFileSys;
+    Windowing& rWin;
+    Settings& rSet;
+    SceneGraph& rScGr;
+    Scheduler& rSched;
+    AssetStore& rAstr;
+    std::atomic<TprResult>& rRunResult;
+    uint32_t packedEngineVersion;
+};
 
 struct GraphicsDeviceBackendInfo {
-    using factoryType = std::function<PGraphicsDevice(
-        const Logger& logger, Filesystem& rFileSys, Windowing& rWin, Settings& rSet, SceneGraph& rScGr,
-        Scheduler& rSched, AssetStore& rAstr, std::atomic<TprResult>& rRunResult, uint32_t packedEngineVersion
-    )>;
-    factoryType factory;
+    std::function<std::unique_ptr<IGraphicsDevice>(GraphicsDeviceArgs& args)> factory;
     std::string_view name;
     GraphicsAPI graphics;
 };

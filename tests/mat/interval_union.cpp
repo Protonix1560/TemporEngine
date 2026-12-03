@@ -76,7 +76,7 @@ int test(std::string_view a, std::string_view b) {
     auto result = (__VA_ARGS__); \
     if (!result) { \
         std::cout << "\e[100m " << #__VA_ARGS__ << " \e[31m== false\e[39m \e[0m\n"; \
-        return result; \
+        return 1; \
     } \
 } while (0)
 

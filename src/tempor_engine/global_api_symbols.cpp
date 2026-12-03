@@ -134,14 +134,14 @@ namespace api {
     }
 
     namespace win {
-        TprResult openWindow(const TprWindowCreateInfo* pInfo, TprWindow* pWindow) noexcept {
-            assert(gEngine); return gEngine->win_openWindow(pInfo, pWindow);
+        TprResult createWindow(const TprWindowCreateInfo* pInfo, TprWindow* pWindow) noexcept {
+            assert(gEngine); return gEngine->win_createWindow(pInfo, pWindow);
         }
         TprResult createWindowCapability(TprWindow window, TprWindowCapabilityFlags mask, TprWindow* pWindow) noexcept {
             assert(gEngine); return gEngine->win_createWindowCapability(window, mask, pWindow);
         }
-        void closeWindow(TprWindow window) noexcept {
-            assert(gEngine); gEngine->win_closeWindow(window);
+        void destroyWindow(TprWindow window) noexcept {
+            assert(gEngine); gEngine->win_destroyWindow(window);
         }
         TprResult createAction(const TprActionCreateInfo* pInfo, TprAction* pAction) noexcept {
             assert(gEngine); return gEngine->win_createAction(pInfo, pAction);
@@ -410,9 +410,9 @@ void TemporEngine::registerAPI() {
     mGeoAPI.requireMeshLoaded = api::geo::requireMeshLoaded;
     mGeoAPI.unrequireMeshLoaded = api::geo::unrequireMeshLoaded;
     // win
-    mWinAPI.openWindow = api::win::openWindow;
+    mWinAPI.createWindow = api::win::createWindow;
     mWinAPI.createWindowCapability = api::win::createWindowCapability;
-    mWinAPI.closeWindow = api::win::closeWindow;
+    mWinAPI.destroyWindow = api::win::destroyWindow;
     mWinAPI.createAction = api::win::createAction;
     mWinAPI.bindActionWindow = api::win::bindActionWindow;
     mWinAPI.unbindActionWindow = api::win::unbindActionWindow;

@@ -6,7 +6,9 @@
 #include "tempor.hpp"
 #include "thread_info.hpp"
 
+#include <span>
 #include <cstdint>
+#include <cstddef>
 
 #pragma region log
     void TemporEngine::out_log(TprLogLevel logLevel, const char* message) noexcept {
@@ -112,28 +114,28 @@
 #pragma endregion  // log
 
 #pragma region fs
-    TprResult TemporEngine::fs_openPathFile(const char* path, TprOpenFileFlags flags, TprFile* pFile) noexcept {
-        if (!pFile) return TPR_ERROR_INVALID_VALUE;
-        if (!mpFileSys) return TPR_ERROR_NOT_LOADED;
-        auto exp = mpFileSys->openPathFile(path, flags);
-        if (!exp.has_value()) return exp.error();
-        *pFile = exp.value();
-        return TPR_SUCCESS;
-    }
+TprResult TemporEngine::fs_openPathFile(const char* path, TprOpenFileFlags flags, TprFile* pFile) noexcept {
+    if (!pFile) return TPR_ERROR_INVALID_VALUE;
+    if (!mpFileSys) return TPR_ERROR_NOT_LOADED;
+    auto exp = mpFileSys->openPathFile(path, flags);
+    if (!exp.has_value()) return exp.get_error();
+    *pFile = exp.get_value();
+    return TPR_SUCCESS;
+}
     TprResult TemporEngine::fs_createMemoryFile(TprCreateMemoryFileFlags flags, TprFile* pFile) noexcept {
         if (!pFile) return TPR_ERROR_INVALID_VALUE;
         if (!mpFileSys) return TPR_ERROR_NOT_LOADED;
         auto exp = mpFileSys->createMemoryFile(flags);
-        if (!exp.has_value()) return exp.error();
-        *pFile = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pFile = exp.get_value();
         return TPR_SUCCESS;
     }
     TprResult TemporEngine::fs_cloneFileCapability(TprFile file, TprFile* pFile) noexcept {
         if (!pFile) return TPR_ERROR_INVALID_VALUE;
         if (!mpFileSys) return TPR_ERROR_NOT_LOADED;
         auto exp = mpFileSys->cloneFileCapability(file);
-        if (!exp.has_value()) return exp.error();
-        *pFile = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pFile = exp.get_value();
         return TPR_SUCCESS;
     }
     TprResult TemporEngine::fs_attenuateFileCapability(TprFile file, TprFileCapabilityFlags mask) noexcept {
@@ -148,16 +150,16 @@
         if (!pFile) return TPR_ERROR_INVALID_VALUE;
         if (!mpFileSys) return TPR_ERROR_NOT_LOADED;
         auto exp = mpFileSys->cloneFile(file, flags);
-        if (!exp.has_value()) return exp.error();
-        *pFile = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pFile = exp.get_value();
         return TPR_SUCCESS;
     }
     TprResult TemporEngine::fs_snapshotCommitable(TprFile snapshot, TprBool8* pValue) noexcept {
         if (!pValue) return TPR_ERROR_INVALID_VALUE;
         if (!mpFileSys) return TPR_ERROR_NOT_LOADED;
         auto exp = mpFileSys->snapshotCommitable(snapshot);
-        if (!exp.has_value()) return exp.error();
-        *pValue = exp.value() ? TPR_TRUE : TPR_FALSE;
+        if (!exp.has_value()) return exp.get_error();
+        *pValue = exp.get_value() ? TPR_TRUE : TPR_FALSE;
         return TPR_SUCCESS;
     }
     TprResult TemporEngine::fs_commitSnapshot(TprFile snapshot) noexcept {
@@ -183,16 +185,16 @@
     TprResult TemporEngine::fs_fileSize(TprFile file, uint64_t* pSize) noexcept {
         if (!mpFileSys) return TPR_ERROR_NOT_LOADED;
         auto exp = mpFileSys->fileSize(file);
-         if (!exp.has_value()) return exp.error();
-        *pSize = exp.value();
+         if (!exp.has_value()) return exp.get_error();
+        *pSize = exp.get_value();
         return TPR_SUCCESS;
     }
     TprResult TemporEngine::fs_pathType(const char* path, TprPathType* pType) noexcept {
         if (!pType) return TPR_ERROR_INVALID_VALUE;
         if (!mpFileSys) return TPR_ERROR_NOT_LOADED;
         auto exp = mpFileSys->pathType(path);
-        if (!exp.has_value()) return exp.error();
-        *pType = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pType = exp.get_value();
         return TPR_SUCCESS;
     }
     TprResult TemporEngine::fs_createDirectory(const char* path, TprCreateDirectoryFlags flags) noexcept {
@@ -214,34 +216,43 @@
 #pragma endregion  // fs
 
 #pragma region win
-    TprResult TemporEngine::win_openWindow(const TprWindowCreateInfo* pInfo, TprWindow* pWindow) noexcept {
+    TprResult TemporEngine::win_createWindow(const TprWindowCreateInfo* pInfo, TprWindow* pWindow) noexcept {
         if (!pInfo) return TPR_ERROR_INVALID_VALUE;
         if (!pWindow) return TPR_ERROR_INVALID_VALUE;
         if (!mpWindowing) return TPR_ERROR_NOT_LOADED;
         auto exp = mpWindowing->openWindow(*pInfo);
-        if (!exp.has_value()) return exp.error();
-        *pWindow = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        if (auto r = mpGDev->registerWindow(exp.value()); r) {
+            mpWindowing->destroyWindow(exp.value());
+            return r;
+        }
+        *pWindow = exp.get_value();
         return TPR_SUCCESS;
     }
     TprResult TemporEngine::win_createWindowCapability(TprWindow window, TprWindowCapabilityFlags mask, TprWindow* pWindow) noexcept {
         if (!pWindow) return TPR_ERROR_INVALID_VALUE;
         if (!mpWindowing) return TPR_ERROR_NOT_LOADED;
         auto exp = mpWindowing->createWindowCapability(window, mask);
-        if (!exp.has_value()) return exp.error();
-        *pWindow = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        if (auto r = mpGDev->registerWindow(exp.value()); r) {
+            mpWindowing->destroyWindow(exp.value());
+            return r;
+        }
+        *pWindow = exp.get_value();
         return TPR_SUCCESS;
     }
-    void TemporEngine::win_closeWindow(TprWindow window) noexcept {
+    void TemporEngine::win_destroyWindow(TprWindow window) noexcept {
         if (!mpWindowing) return;
-        mpWindowing->closeWindow(window);
+        mpWindowing->destroyWindow(window);
+        mpGDev->unregisterWindow(window);
     }
     TprResult TemporEngine::win_createAction(const TprActionCreateInfo* pInfo, TprAction* pAction) noexcept {
         if (!pInfo) return TPR_ERROR_INVALID_VALUE;
         if (!pAction) return TPR_ERROR_INVALID_VALUE;
         if (!mpWindowing) return TPR_ERROR_NOT_LOADED;
         auto exp = mpWindowing->createAction(*pInfo);
-        if (!exp.has_value()) return exp.error();
-        *pAction = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pAction = exp.get_value();
         return TPR_SUCCESS;
     }
     TprResult TemporEngine::win_bindActionWindow(TprAction action, TprWindow window) noexcept {
@@ -261,16 +272,16 @@
         if (!pAction) return TPR_ERROR_INVALID_VALUE;
         if (!mpWindowing) return TPR_ERROR_NOT_LOADED;
         auto exp = mpWindowing->forkAction(action);
-        if (!exp.has_value()) return exp.error();
-        *pAction = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pAction = exp.get_value();
         return TPR_SUCCESS;
     }
     TprResult TemporEngine::win_createActionCapability(TprAction action, TprActionCapabilityFlags mask, TprAction* pAction) noexcept {
         if (!pAction) return TPR_ERROR_INVALID_VALUE;
         if (!mpWindowing) return TPR_ERROR_NOT_LOADED;
         auto exp = mpWindowing->createActionCapability(action, mask);
-        if (!exp.has_value()) return exp.error();
-        *pAction = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pAction = exp.get_value();
         return TPR_SUCCESS;
     }
     void TemporEngine::win_destroyAction(TprAction action) noexcept {
@@ -281,8 +292,8 @@
         if (!pSize) return TPR_ERROR_INVALID_VALUE;
         if (!mpWindowing) return TPR_ERROR_NOT_LOADED;
         auto exp = mpWindowing->getActionsHistorySize(filterCount, pFilters);
-        if (!exp.has_value()) return exp.error();
-        *pSize = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pSize = exp.get_value();
         return TPR_SUCCESS;
     }
     TprResult TemporEngine::win_copyActionsHistory(TprActionHistoryEntry* pEntries, uint32_t filterCount, const TprAction* pFilters) noexcept {
@@ -293,8 +304,8 @@
         if (!pState) return TPR_ERROR_INVALID_VALUE;
         if (!mpWindowing) return TPR_ERROR_NOT_LOADED;
         auto exp = mpWindowing->getActionState(action);
-        if (!exp.has_value()) return exp.error();
-        *pState = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pState = exp.get_value();
         return TPR_SUCCESS;
     }
     TprJob TemporEngine::win_getInputUpdateJob() noexcept {
@@ -307,8 +318,8 @@
         if (!pComponent) return TPR_ERROR_INVALID_VALUE;
         if (!mpSceneGraph) return TPR_ERROR_NOT_LOADED;
         auto exp = mpSceneGraph->createComponent(componentSize);
-        if (!exp.has_value()) return exp.error();
-        *pComponent = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pComponent = exp.get_value();
         return TPR_SUCCESS;
     }
     void TemporEngine::scene_destroyComponent(TprComponent component) noexcept {
@@ -319,8 +330,8 @@
         if (!pEntity) return TPR_ERROR_INVALID_VALUE;
         if (!mpSceneGraph) return TPR_ERROR_NOT_LOADED;
         auto exp = mpSceneGraph->spawnEntity(pComponents, componentCount);
-        if (!exp.has_value()) return exp.error();
-        *pEntity = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pEntity = exp.get_value();
         return TPR_SUCCESS;
     }
     void TemporEngine::scene_killEntity(TprEntity entity) noexcept {
@@ -351,16 +362,16 @@
         if (!pCount) return TPR_ERROR_INVALID_VALUE;
         if (!mpSceneGraph) return TPR_ERROR_NOT_LOADED;
         auto exp = mpSceneGraph->getComponentChunkElementCount(chunk);
-        if (!exp.has_value()) return exp.error();
-        *pCount = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pCount = exp.get_value();
         return TPR_SUCCESS;
     }
     TprResult TemporEngine::scene_getComponentChunkVersion(TprComponentChunk chunk, uint32_t* pVersion) noexcept {
         if (!pVersion) return TPR_ERROR_INVALID_VALUE;
         if (!mpSceneGraph) return TPR_ERROR_NOT_LOADED;
         auto exp = mpSceneGraph->getComponentChunkVersion(chunk);
-        if (!exp.has_value()) return exp.error();
-        *pVersion = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pVersion = exp.get_value();
         return TPR_SUCCESS;
     }
     TprResult TemporEngine::scene_copyComponentChunkData(TprComponentChunk chunk, uint32_t offset, uint32_t n, char* pData) noexcept {
@@ -379,16 +390,16 @@
         if (!pInfo) return TPR_ERROR_INVALID_VALUE;
         if (!mpAssetStore) return TPR_ERROR_NOT_LOADED;
         auto exp = mpAssetStore->createMesh(*pInfo);
-        if (!exp.has_value()) return exp.error();
-        *pMesh = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pMesh = exp.get_value();
         return TPR_SUCCESS;
     }
     TprResult TemporEngine::geo_createMeshCapability(TprMesh mesh, TprMeshCapabilityFlags mask, TprMesh* pMesh) noexcept {
         if (!pMesh) return TPR_ERROR_INVALID_VALUE;
         if (!mpAssetStore) return TPR_ERROR_NOT_LOADED;
         auto exp = mpAssetStore->createMeshCapability(mesh, mask);
-        if (!exp.has_value()) return exp.error();
-        *pMesh = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pMesh = exp.get_value();
         return TPR_SUCCESS;
     }
     void TemporEngine::geo_destroyMesh(TprMesh mesh) noexcept {
@@ -412,8 +423,8 @@
         if (!mpPlugLd) return TPR_ERROR_NOT_LOADED;
         if (!threadInfo.currentPlugin) return TPR_ERROR_INVALID_OPERATION;
         auto exp = mpSettings->createSetting(mpSettings->getRoot(), threadInfo.currentPlugin->name);
-        if (!exp.has_value()) return exp.error();
-        TprSetting value = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        TprSetting value = exp.get_value();
         if (auto r = mpSettings->setSettingStruct(value); r != TPR_SUCCESS) return r;
         *pSetting = value;
         return TPR_SUCCESS;
@@ -423,8 +434,8 @@
         if (!mpSettings) return TPR_ERROR_NOT_LOADED;
         if (!mpPlugLd) return TPR_ERROR_NOT_LOADED;
         auto exp = mpSettings->createSetting(baseSetting, name);
-        if (!exp.has_value()) return exp.error();
-        *pSetting = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pSetting = exp.get_value();
         return TPR_SUCCESS;
     }
     TprResult TemporEngine::conf_readSetting(TprSetting baseSetting, const char* name, TprSetting* pSetting) noexcept {
@@ -432,8 +443,8 @@
         if (!mpSettings) return TPR_ERROR_NOT_LOADED;
         if (!mpPlugLd) return TPR_ERROR_NOT_LOADED;
         auto exp = mpSettings->readSetting(baseSetting, name);
-        if (!exp.has_value()) return exp.error();
-        *pSetting = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pSetting = exp.get_value();
         return TPR_SUCCESS;
     }
     void TemporEngine::conf_destroySetting(TprSetting setting) noexcept {
@@ -444,40 +455,40 @@
         if (!pType) return TPR_ERROR_INVALID_VALUE;
         if (!mpSettings) return TPR_ERROR_NOT_LOADED;
         auto exp = mpSettings->getSettingType(setting);
-        if (!exp.has_value()) return exp.error();
-        *pType = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pType = exp.get_value();
         return TPR_SUCCESS;
     }
     TprResult TemporEngine::conf_getSettingDouble(TprSetting setting, double* pData) noexcept {
         if (!pData) return TPR_ERROR_INVALID_VALUE;
         if (!mpSettings) return TPR_ERROR_NOT_LOADED;
         auto exp = mpSettings->getSettingDouble(setting);
-        if (!exp.has_value()) return exp.error();
-        *pData = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pData = exp.get_value();
         return TPR_SUCCESS;
     }
     TprResult TemporEngine::conf_getSettingInteger(TprSetting setting, int64_t* pData) noexcept {
         if (!pData) return TPR_ERROR_INVALID_VALUE;
         if (!mpSettings) return TPR_ERROR_NOT_LOADED;
         auto exp = mpSettings->getSettingInteger(setting);
-        if (!exp.has_value()) return exp.error();
-        *pData = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pData = exp.get_value();
         return TPR_SUCCESS;
     }
     TprResult TemporEngine::conf_getSettingBool(TprSetting setting, TprBool8* pData) noexcept {
         if (!pData) return TPR_ERROR_INVALID_VALUE;
         if (!mpSettings) return TPR_ERROR_NOT_LOADED;
         auto exp = mpSettings->getSettingBool(setting);
-        if (!exp.has_value()) return exp.error();
-        *pData = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pData = exp.get_value();
         return TPR_SUCCESS;
     }
     TprResult TemporEngine::conf_getSettingStringSize(TprSetting setting, uint32_t* pSize) noexcept {
         if (!pSize) return TPR_ERROR_INVALID_VALUE;
         if (!mpSettings) return TPR_ERROR_NOT_LOADED;
         auto exp = mpSettings->getSettingStringSize(setting);
-        if (!exp.has_value()) return exp.error();
-        *pSize = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pSize = exp.get_value();
         return TPR_SUCCESS;
     }
     TprResult TemporEngine::conf_copySettingString(TprSetting setting, char* pData) noexcept {
@@ -532,16 +543,16 @@
         if (!pSize) return TPR_ERROR_INVALID_VALUE;
         if (!mpSettings) return TPR_ERROR_NOT_LOADED;
         auto exp = mpSettings->getSettingArraySize(setting);
-        if (!exp.has_value()) return exp.error();
-        *pSize = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pSize = exp.get_value();
         return TPR_SUCCESS;
     }
     TprResult TemporEngine::conf_getSettingArrayElement(TprSetting setting, uint32_t index, TprSetting* pElement) noexcept {
         if (!pElement) return TPR_ERROR_INVALID_VALUE;
         if (!mpSettings) return TPR_ERROR_NOT_LOADED;
         auto exp = mpSettings->getSettingArrayElement(setting, index);
-        if (!exp.has_value()) return exp.error();
-        *pElement = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pElement = exp.get_value();
         return TPR_SUCCESS;
     }
     TprResult TemporEngine::conf_resizeSettingArray(TprSetting setting, uint32_t size) noexcept {
@@ -556,16 +567,16 @@
         if (!pDomain) return TPR_ERROR_INVALID_VALUE;
         if (!mpGDev) return TPR_ERROR_NOT_LOADED;
         auto exp = mpGDev->createDepthDomain(*pInfo);
-        if (!exp.has_value()) return exp.error();
-        *pDomain = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pDomain = exp.get_value();
         return TPR_SUCCESS;
     }
     TprResult TemporEngine::render_createDepthDomainCapability(TprDepthDomain domain, TprDepthDomainCapabilityFlags mask, TprDepthDomain* pDomain) noexcept {
         if (!pDomain) return TPR_ERROR_INVALID_VALUE;
         if (!mpGDev) return TPR_ERROR_NOT_LOADED;
         auto exp = mpGDev->createDepthDomainCapability(domain, mask);
-        if (!exp.has_value()) return exp.error();
-        *pDomain = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pDomain = exp.get_value();
         return TPR_SUCCESS;
     }
     void TemporEngine::render_destroyDepthDomain(TprDepthDomain domain) noexcept {
@@ -577,16 +588,16 @@
         if (!pTarget) return TPR_ERROR_INVALID_VALUE;
         if (!mpGDev) return TPR_ERROR_NOT_LOADED;
         auto exp = mpGDev->createRenderTarget(*pInfo);
-        if (!exp.has_value()) return exp.error();
-        *pTarget = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pTarget = exp.get_value();
         return TPR_SUCCESS;
     }
     TprResult TemporEngine::render_createRenderTargetCapability(TprRenderTarget target, TprRenderTargetCapabilityFlags mask, TprRenderTarget* pTarget) noexcept {
         if (!pTarget) return TPR_ERROR_INVALID_VALUE;
         if (!mpGDev) return TPR_ERROR_NOT_LOADED;
         auto exp = mpGDev->createRenderTargetCapability(target, mask);
-        if (!exp.has_value()) return exp.error();
-        *pTarget = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pTarget = exp.get_value();
         return TPR_SUCCESS;
     }
     void TemporEngine::render_destroyRenderTarget(TprRenderTarget target) noexcept {
@@ -598,16 +609,16 @@
         if (!pSet) return TPR_ERROR_INVALID_VALUE;
         if (!mpGDev) return TPR_ERROR_NOT_LOADED;
         auto exp = mpGDev->createRenderTargetSet(*pInfo);
-        if (!exp.has_value()) return exp.error();
-        *pSet = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pSet = exp.get_value();
         return TPR_SUCCESS;
     }
     TprResult TemporEngine::render_createRenderTargetSetCapability(TprRenderTargetSet set, TprRenderTargetSetCapabilityFlags mask, TprRenderTargetSet* pSet) noexcept {
         if (!pSet) return TPR_ERROR_INVALID_VALUE;
         if (!mpGDev) return TPR_ERROR_NOT_LOADED;
         auto exp = mpGDev->createRenderTargetSetCapability(set, mask);
-        if (!exp.has_value()) return exp.error();
-        *pSet = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pSet = exp.get_value();
         return TPR_SUCCESS;
     }
     void TemporEngine::render_destroyRenderTargetSet(TprRenderTargetSet set) noexcept {
@@ -619,16 +630,16 @@
         if (!pImage) return TPR_ERROR_INVALID_VALUE;
         if (!mpGDev) return TPR_ERROR_NOT_LOADED;
         auto exp = mpGDev->createEntityImage(*pInfo);
-        if (!exp.has_value()) return exp.error();
-        *pImage = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pImage = exp.get_value();
         return TPR_SUCCESS;
     }
     TprResult TemporEngine::render_createEntityImageCapability(TprEntityImage image, TprEntityImageCapabilityFlags mask, TprEntityImage* pImage) noexcept {
         if (!pImage) return TPR_ERROR_INVALID_VALUE;
         if (!mpGDev) return TPR_ERROR_NOT_LOADED;
         auto exp = mpGDev->createEntityImageCapability(image, mask);
-        if (!exp.has_value()) return exp.error();
-        *pImage = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pImage = exp.get_value();
         return TPR_SUCCESS;
     }
     void TemporEngine::render_destroyEntityImage(TprEntityImage image) noexcept {
@@ -652,16 +663,16 @@
         if (!pJob) return TPR_ERROR_INVALID_VALUE;
         if (!mpSched) return TPR_ERROR_NOT_LOADED;
         auto exp = mpSched->createJob(*pInfo);
-        if (!exp.has_value()) return exp.error();
-        *pJob = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pJob = exp.get_value();
         return TPR_SUCCESS;
     }
     TprResult TemporEngine::sched_createJobCapability(TprJob job, TprJobCapabilityFlags mask, TprJob* pJob) noexcept {
         if (!pJob) return TPR_ERROR_INVALID_VALUE;
         if (!mpSched) return TPR_ERROR_NOT_LOADED;
         auto exp = mpSched->createJobCapability(job, mask);
-        if (!exp.has_value()) return exp.error();
-        *pJob = exp.value();
+        if (!exp.has_value()) return exp.get_error();
+        *pJob = exp.get_value();
         return TPR_SUCCESS;
     }
     TprResult TemporEngine::sched_scheduleJob(TprJob job, uint64_t timepoint) noexcept {

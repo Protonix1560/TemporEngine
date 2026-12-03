@@ -645,9 +645,9 @@ typedef struct TprFilesystemAPI {
 } TprFilesystemAPI;
 
 typedef struct TprWindowingAPI {
-    TprResult(*openWindow)(const TprWindowCreateInfo* pInfo, TprWindow* pWindow) TPR_NOEXCEPT_ATTR;
+    TprResult(*createWindow)(const TprWindowCreateInfo* pInfo, TprWindow* pWindow) TPR_NOEXCEPT_ATTR;
     TprResult(*createWindowCapability)(TprWindow window, TprWindowCapabilityFlags mask, TprWindow* pWindow) TPR_NOEXCEPT_ATTR;
-    void(*closeWindow)(TprWindow window) TPR_NOEXCEPT_ATTR;
+    void(*destroyWindow)(TprWindow window) TPR_NOEXCEPT_ATTR;
 
     TprResult(*createAction)(const TprActionCreateInfo* pInfo, TprAction* pAction) TPR_NOEXCEPT_ATTR;
     TprResult(*bindActionWindow)(TprAction action, TprWindow window) TPR_NOEXCEPT_ATTR;

@@ -8,6 +8,7 @@
 #include "graphics_common.hpp"
 
 #include <SDL3/SDL.h>
+#include <SDL3/SDL_scancode.h>
 #include <SDL3/SDL_video.h>
 #include <SDL3/SDL_vulkan.h>
 
@@ -18,8 +19,14 @@
 #include <set>
 #include <vector>
 #include <span>
+#include <optional>
+#include <cstdint>
+#include <variant>
+#include <atomic>
+#include <unordered_map>
+#include <utility>
 
-#include <vulkan/vulkan.h>
+#include <vulkan/vulkan_core.h>
 
 
 // from "i_graphics_Device.hpp"
@@ -32,8 +39,9 @@ class Scheduler;
 class Windowing {
 
     public:
-        Windowing(Logger logger, Scheduler& rSched, std::atomic<TprResult>& rRunResult);
-        TprResult init(IGraphicsDevice* pIGD, GraphicsAPI graphics);
+        Windowing(const Logger& logger, Scheduler& rSched, std::atomic<TprResult>& rRunResult);
+        TprResult init(GraphicsAPI graphics);
+        void shutdown();
         ~Windowing() noexcept;
 
         TprResult update();
@@ -43,7 +51,7 @@ class Windowing {
 
         expected<TprWindow, TprResult> openWindow(const TprWindowCreateInfo& info) noexcept;
         expected<TprWindow, TprResult> createWindowCapability(TprWindow window, TprWindowCapabilityFlags mask) noexcept;
-        void closeWindow(TprWindow window) noexcept;
+        void destroyWindow(TprWindow window) noexcept;
 
         expected<TprAction, TprResult> createAction(const TprActionCreateInfo& info) noexcept;
         TprResult bindActionWindow(TprAction action, TprWindow window) noexcept;
@@ -60,17 +68,18 @@ class Windowing {
         TprJob getInputUpdateJob() noexcept;
 
         // ========== Graphics Device-specific API ===========
-        expected<WindowIdentity, TprResult> getWindowIdentity(TprWindow window);
-        expected<uint32_t, TprResult> windowPixelWidth(WindowIdentity id);
-        expected<uint32_t, TprResult> windowPixelHeight(WindowIdentity id);
+        expected<WindowWrapper, TprResult> getWindowWrapper(TprWindow window);
 
         // ======= Vulkan Graphics Device-specific API =======
         expected<PFN_vkGetInstanceProcAddr, TprResult> getVkGetInstanceProcAddr();
         expected<std::span<const char* const>, TprResult> getVkInstanceExtensions();
-        expected<VkSurfaceKHR, TprResult> createVkSurfaceKHR(WindowIdentity id, VkInstance instance, const VkAllocationCallbacks* pAlloc);
-        void destroyVkSurfaceKHR(WindowIdentity id, VkInstance instance, VkSurfaceKHR surface, const VkAllocationCallbacks* pAlloc);
 
     private:
+
+        SDL_Window* wrapperGetWindow(TprWindow window);
+
+        friend struct WindowWrapper;
+
         struct WindowEntry;
 
         struct ActionEntry {
@@ -96,11 +105,11 @@ class Windowing {
 
             WindowEntry() = default;
             WindowEntry(SDL_Window* window) : window(window) {}
-            WindowEntry(WindowEntry&& other) : window(other.window), actions(other.actions) {
+            WindowEntry(WindowEntry&& other) noexcept : window(other.window), actions(std::move(other.actions)) {
                 other.window = nullptr;
                 other.actions.clear();
             }
-            WindowEntry& operator=(WindowEntry&& other) {
+            WindowEntry& operator=(WindowEntry&& other) noexcept {
                 window = other.window;
                 actions = other.actions;
                 other.window = nullptr;
@@ -119,7 +128,7 @@ class Windowing {
 
         struct CreateWindowQuery {
             std::optional<WindowEntry>& window;
-            std::string_view title;
+            const char* title;
             uint32_t width;
             uint32_t height;
             bool hidden;
@@ -143,7 +152,6 @@ class Windowing {
 
         Logger mLogger;
         Scheduler& mrSched;
-        IGraphicsDevice* mpGDev;
         std::atomic<TprResult>& mrRunResult;
 
         std::mutex mMutex;

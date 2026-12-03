@@ -29,7 +29,7 @@
 #include <vulkan/vulkan_core.h>
 
 
-TprResult VulkanBackend::loadMesh(MeshIdentity id) {
+TprResult VulkanBackend::loadMesh(MeshWrapper id) {
     std::lock_guard<std::mutex> lock(mMutex);
     assert(mInitialised);
 
@@ -139,7 +139,7 @@ TprResult VulkanBackend::loadMesh(MeshIdentity id) {
     return TPR_SUCCESS;
 }
 
-TprResult VulkanBackend::unloadMesh(MeshIdentity id) {
+TprResult VulkanBackend::unloadMesh(MeshWrapper id) {
     std::lock_guard<std::mutex> lock(mMutex);
     assert(mInitialised);
     auto it = mMeshes.find(id);
@@ -352,7 +352,7 @@ TprResult VulkanBackend::render() noexcept {
     }
     std::vector<VkSemaphore> imageAvailableSemaphores;
     std::vector<VkSemaphore> renderFinishedSemaphores;
-    for (auto& [id, window] : mWindowContexts) {
+    for (auto& [id, window] : mWindows) {
         if (auto r = mLoader.vkAcquireNextImageKHR()(
             mDevice, window.swapchain.swapchain, UINT64_MAX, window.imageAvailableSemaphores[mFrameCounter], VK_NULL_HANDLE, &window.swapchain.currentLinkIndex
         ); r != VK_SUCCESS) {
@@ -460,7 +460,7 @@ TprResult VulkanBackend::render() noexcept {
         mrRunResult.store(TPR_PANIC);
         return TPR_PANIC;
     }
-    for (auto& [id, window] : mWindowContexts) {
+    for (auto& [id, window] : mWindows) {
         VkPresentInfoKHR presentInfo{};
         presentInfo.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
         presentInfo.swapchainCount = 1;

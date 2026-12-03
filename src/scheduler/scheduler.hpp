@@ -24,6 +24,8 @@
 #include <unordered_map>
 #include <vector>
 #include <mutex>
+#include <cstddef>
+
 
 
 struct JobEntry;
@@ -48,11 +50,11 @@ struct JobEntry {
 
     std::mutex mutex;
 
-    const std::vector<WeakJobMeta> dependencies;
     size_t countdown;
     std::vector<SharedJobMeta> dependents;
     size_t usage = 0;
 
+    const std::vector<WeakJobMeta> dependencies;
     void(*const function)(void* context);
     void* const context;
     const TprJobDuration duration;
@@ -61,11 +63,11 @@ struct JobEntry {
     std::shared_ptr<Thread> longThread;
 
     template <std::input_iterator It>
-    JobEntry(const TprJobCreateInfo& info, std::shared_ptr<PluginContext> ctx, It depsBegin, It depsEnd)
+    JobEntry(const TprJobCreateInfo& info, const std::shared_ptr<PluginContext>& ctx, It depsBegin, It depsEnd)
         : function(info.function), context(info.context), duration(info.duration), pluginContext(ctx),
         dependencies(depsBegin, depsEnd), countdown(dependencies.size()) {}
 
-    JobEntry(const TprJobCreateInfo& info, std::shared_ptr<PluginContext> ctx)
+    JobEntry(const TprJobCreateInfo& info, const std::shared_ptr<PluginContext>& ctx)
         : function(info.function), context(info.context), duration(info.duration), pluginContext(ctx) {}
 };
 
@@ -135,6 +137,11 @@ struct JobQueue {
 
         void notify() {
             mCv.notify_all();
+        }
+
+        void clear() {
+            std::lock_guard<std::mutex> lock(mMutex);
+            mLaunches.clear();
         }
 
     private:

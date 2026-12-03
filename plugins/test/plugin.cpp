@@ -151,7 +151,7 @@ void update(void* ctx) noexcept {
                 plugin->api->render->destroyRenderTarget(plugin->target);
                 plugin->api->render->destroyRenderTargetSet(plugin->targetSet);
                 plugin->api->render->destroyDepthDomain(plugin->domain);
-                plugin->api->win->closeWindow(plugin->window);
+                plugin->api->win->destroyWindow(plugin->window);
                 plugin->api->sched->destroyJob(plugin->updateJob);
                 plugin->api->sched->destroyJob(plugin->renderJob);
                 plugin->api->life->shutdownReady();
@@ -289,7 +289,7 @@ extern "C" {
         windowCreateInfo.name = "Tempor Testing Initiative";
         windowCreateInfo.width = 1300;
         windowCreateInfo.height = 800;
-        ROF(plugin->api->win->openWindow(&windowCreateInfo, &plugin->window));
+        ROF(plugin->api->win->createWindow(&windowCreateInfo, &plugin->window));
 
         TprActionCreateInfo quitActionInfo{};
         quitActionInfo.profile.device = TPR_KEY_ESCAPE;

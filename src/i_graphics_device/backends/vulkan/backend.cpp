@@ -34,24 +34,15 @@
 
 // registring graphics device backend
 GraphicsDeviceBackendInfo backendInfo {
-    [](
-        const Logger& logger, Filesystem& rFileSys, Windowing& rWinMan, Settings& rSettings, SceneGraph& rScGr,
-        Scheduler& rSched, AssetStore& rAstr, std::atomic<TprResult>& rRunResult, uint32_t packedEngineVersion
-    ) -> PGraphicsDevice {
-        return std::make_unique<VulkanBackend>(
-            logger, rFileSys, rWinMan, rSettings, rScGr, rSched, rAstr, rRunResult, packedEngineVersion
-        );
-    },
+    [](GraphicsDeviceArgs& args) -> std::unique_ptr<IGraphicsDevice> { return std::make_unique<VulkanBackend>(args); },
     "Standard Vulkan Backend", GraphicsAPI::Vulkan
 };
 static_registry<GraphicsDeviceBackendInfo, 0>::registrar registrar(backendInfo);
 
 
-VulkanBackend::VulkanBackend(
-    const Logger& logger, Filesystem& rFileSys, Windowing& rWinMan, Settings& rSettings, SceneGraph& rScGr,
-    Scheduler& rSched, AssetStore& rAstr, std::atomic<TprResult>& rRunResult, uint32_t packedEngineVersion
-) : mLogger(logger), mrFileSys(rFileSys), mrWin(rWinMan), mrSett(rSettings), mrScGr(rScGr),
-    mrSched(rSched), mrAstr(rAstr), mrRunResult(rRunResult), mPackedEngineVersion(packedEngineVersion) {}
+VulkanBackend::VulkanBackend(GraphicsDeviceArgs& args)
+    : mLogger(args.logger), mrFileSys(args.rFileSys), mrWin(args.rWin), mrSett(args.rSet), mrScGr(args.rScGr),
+      mrSched(args.rSched), mrAstr(args.rAstr), mrRunResult(args.rRunResult), mPackedEngineVersion(args.packedEngineVersion) {}
 
 TprResult VulkanBackend::init() {
     std::lock_guard<std::mutex> lock(mMutex);
@@ -499,7 +490,7 @@ VulkanBackend::~VulkanBackend() noexcept {
             freeFullBuffer(target.entry->indirectDrawBuffer);
         }
 
-        for (auto& [id, ctx] : mWindowContexts) {
+        for (auto& [id, ctx] : mWindows) {
             freeWindowEntry(ctx);
         }
 
@@ -624,21 +615,14 @@ void VulkanBackend::destroyDepthDomain(TprDepthDomain domain) noexcept {
 
 expected<TprRenderTarget, TprResult> VulkanBackend::createRenderTarget(const TprRenderTargetCreateInfo& info) noexcept {
     if (get_basic_handle_type(info.depthDomain) != handle_type::depth_domain) return unexpected(TPR_ERROR_INVALID_VALUE);
-    auto windowIdExp = mrWin.getWindowIdentity(info.window);
-    if (!windowIdExp.has_value()) return unexpected(windowIdExp.error());
     std::lock_guard<std::mutex> lock(mMutex);
     assert(mInitialised);
     try {
         auto domainIt = mDepthDomains.find(get_basic_handle_index(info.depthDomain));
         if (domainIt == mDepthDomains.end()) return unexpected(TPR_ERROR_INVALID_VALUE);
         auto depthDomain = domainIt->second.entry;
-
-        auto windowContextIt = mWindowContexts.find(windowIdExp.value());
-        if (windowContextIt == mWindowContexts.end()) {
-            mLogger.panic() << "Corrupted internal structures: mWindowContexts doesn't contain given WindowIdentity";
-            mrRunResult.store(TPR_PANIC);
-            return unexpected(TPR_PANIC);
-        }
+        auto windowContextIt = mWindows.find(get_basic_handle_index(info.window));
+        if (windowContextIt == mWindows.end()) return unexpected(TPR_ERROR_INVALID_VALUE);
         auto& windowContext = windowContextIt->second;
 
         auto indirectDrawBufferExp = createExclusiveFullBuffer(
@@ -830,7 +814,7 @@ expected<TprEntityImage, TprResult> VulkanBackend::createEntityImage(const TprEn
     std::lock_guard<std::mutex> lock(mMutex);
     assert(mInitialised);
     try {
-        auto idExp = mrAstr.getMeshIdentity(info.mesh);
+        auto idExp = mrAstr.getMeshWrapper(info.mesh);
         if (!idExp.has_value()) return unexpected(idExp.error());
         auto it = mMeshes.find(idExp.value());
         if (it == mMeshes.end()) {
@@ -916,10 +900,10 @@ TprJob VulkanBackend::getRenderJob() noexcept {
     assert(mInitialised);
     auto exp = mrSched.createJobCapability(mRenderJob, 0);
     if (!exp.has_value()) {
-        mrRunResult.store(exp.error());
+        mrRunResult.store(exp.get_error());
         return {};
     }
-    return exp.value();
+    return exp.get_value();
 }
 
 TprJob VulkanBackend::getRenderSignalJob() noexcept {
@@ -927,10 +911,10 @@ TprJob VulkanBackend::getRenderSignalJob() noexcept {
     assert(mInitialised);
     auto exp = mrSched.createJobCapability(mRenderSignalJob, 0);
     if (!exp.has_value()) {
-        mrRunResult.store(exp.error());
+        mrRunResult.store(exp.get_error());
         return {};
     }
-    return exp.value();
+    return exp.get_value();
 }
 
 TprComponent VulkanBackend::getComponentRenderable() noexcept {
@@ -940,35 +924,54 @@ TprComponent VulkanBackend::getComponentRenderable() noexcept {
 }
 
 
-TprResult VulkanBackend::registerWindow(WindowIdentity id) {
+TprResult VulkanBackend::registerWindow(TprWindow window) noexcept {
     std::lock_guard<std::mutex> lock(mMutex);
     assert(mInitialised);
-    WindowEntry ctx{};
-    ctx.id = id;
-    auto surfaceExp = mrWin.createVkSurfaceKHR(id, mInstance, nullptr);
-    if (!surfaceExp.has_value()) return surfaceExp.error();
-    ctx.surface = surfaceExp.value();
+    auto wrapperExp = mrWin.getWindowWrapper(window);
+    if (!wrapperExp) return wrapperExp.get_error();
+    WindowEntry entry{wrapperExp.get_value()};
+    auto surfaceExp = entry.windowWrapper.createVkSurfaceKHR(mInstance, nullptr);
+    if (!surfaceExp.has_value()) return surfaceExp.get_error();
+    entry.surface = surfaceExp.get_value();
     for (size_t i = 0; i < mMaxFramesInFlight; i++) {
         VkSemaphore semaphore;
         VkSemaphoreCreateInfo semaphoreInfo{};
         semaphoreInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
         if (auto r = mLoader.vkCreateSemaphore()(mDevice, &semaphoreInfo, nullptr, &semaphore); r != VK_SUCCESS) {
             mLogger.error() << __FILE__ ": " << __LINE__ << ": vkCreateSemaphore failed [" << r << "]";
-            freeWindowEntry(ctx);
+            freeWindowEntry(entry);
             return TPR_ERROR_NOT_LOADED;
         }
-        ctx.imageAvailableSemaphores.push_back(semaphore);
+        entry.imageAvailableSemaphores.push_back(semaphore);
     }
-    if (auto r = ensureSwapchain(ctx); r != TPR_SUCCESS) {
-        freeWindowEntry(ctx);
+    if (auto r = ensureSwapchain(entry); r != TPR_SUCCESS) {
+        freeWindowEntry(entry);
         return r;
     }
-    mWindowContexts.insert_or_assign(id, std::move(ctx));
-    mLogger.trace() << "Registered window identity " << id;
+    mWindows.insert_or_assign(get_basic_handle_index(window), std::move(entry));
+    mLogger.trace() << "Registered Window " << get_basic_handle_index(window);
     return TPR_SUCCESS;
 }
 
-TprResult VulkanBackend::ensureSwapchain(WindowEntry& ctx) {
+void VulkanBackend::unregisterWindow(TprWindow window) noexcept {
+    std::lock_guard<std::mutex> lock(mMutex);
+    assert(mInitialised);
+    auto it = mWindows.find(get_basic_handle_index(window));
+    if (it == mWindows.end()) {
+        mLogger.warn() << "VulkanBackend::mWindows doesn't contain Window "
+            << get_basic_handle_index(window) << " but unregisterWindow was called for it";
+        return;
+    }
+    if (auto r = mLoader.vkDeviceWaitIdle()(mDevice); r) {
+        mLogger.panic() << "vkDeviceWaitIdle failed [" << r << "]";
+        mrRunResult.store(TPR_PANIC);
+        return;
+    }
+    freeWindowEntry(it->second);
+    mWindows.erase(it);
+}
+
+TprResult VulkanBackend::ensureSwapchain(WindowEntry& ctx) noexcept {
     VkSurfaceCapabilitiesKHR surfaceCaps;
     if (auto r = mLoader.vkGetPhysicalDeviceSurfaceCapabilitiesKHR()(mPhysicalDevice, ctx.surface, &surfaceCaps); r != VK_SUCCESS) {
         mLogger.panic() << "vkGetPhysicalDeviceSurfaceCapabilitiesKHR failed [" << r << "]";
@@ -1476,25 +1479,6 @@ TprResult VulkanBackend::ensureSwapchain(WindowEntry& ctx) {
         }
     }
     return TPR_SUCCESS;
-}
-
-void VulkanBackend::unregisterWindow(WindowIdentity id) {
-    std::lock_guard<std::mutex> lock(mMutex);
-    assert(mInitialised);
-
-    auto it = mWindowContexts.find(id);
-    if (it == mWindowContexts.end()) {
-        mLogger.panic() << "Corrupted internal structures: mWindowContexts doesn't contain window identity " << id;
-        mrRunResult.store(TPR_PANIC);
-        return;
-    }
-    if (auto r = mLoader.vkDeviceWaitIdle()(mDevice); r != VK_SUCCESS) {
-        mLogger.panic() << "vkDeviceWaitIdle failed [" << r << "]";
-        mrRunResult.store(TPR_PANIC);
-        return;
-    }
-    freeWindowEntry(it->second);
-    mWindowContexts.erase(it);
 }
 
 void VulkanBackend::freeWindowEntry(WindowEntry& ctx) {

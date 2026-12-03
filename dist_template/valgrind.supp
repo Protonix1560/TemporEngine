@@ -1,6 +1,6 @@
 
 {
-   SDL_Leaks
+   X11_VideoInit
    Memcheck:Leak
    match-leak-kinds: all
    ...
@@ -8,10 +8,37 @@
    ...
 }
 {
-   SDL_DBus_Leaks
+   SDL_DBus_Init
    Memcheck:Leak
    match-leak-kinds: all
    ...
    fun:SDL_DBus_Init
+   ...
+}
+{
+   SDL_Init_malloc
+   Memcheck:Leak
+   match-leak-kinds: all
+   fun:malloc
+   ...
+   obj:/usr/lib/libSDL3.so*
+   ...
+}
+{
+   SDL_Init_calloc
+   Memcheck:Leak
+   match-leak-kinds: all
+   fun:calloc
+   ...
+   obj:/usr/lib/libSDL3.so*
+   ...
+}
+{
+   SDL_Init_realloc
+   Memcheck:Leak
+   match-leak-kinds: all
+   fun:realloc
+   ...
+   obj:/usr/lib/libSDL3.so*
    ...
 }

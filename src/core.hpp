@@ -17,7 +17,7 @@
 #include <concepts>
 #include <cstddef>
 
-#include "format-fix.hpp"
+#include "format_fix.hpp"
 
 #ifdef HAVE_UNISTD_H
     #include "unistd.h"
@@ -129,14 +129,14 @@ constexpr std::string_view current_file(std::source_location loc = std::source_l
 template <typename T>
 class string_converter {
     public:
-        static constexpr bool is_convertable() { return false; };
+        static constexpr bool is_convertible() { return false; };
         static std::string convert(const T& value) { static_assert(dependent_false_v<T>, "string_converter: not convertable"); return {}; }
 };
 
 template <>
 class string_converter<const char*> {
     public:
-        static constexpr bool is_convertable() { return true; };
+        static constexpr bool is_convertible() { return true; };
         static std::string convert(const char* value) { return std::string(value); }
 };
 
@@ -144,7 +144,7 @@ template <typename T>
 requires (std::is_integral_v<T>)
 class string_converter<T> {
     public:
-        static constexpr bool is_convertable() { return true; };
+        static constexpr bool is_convertible() { return true; };
         static std::string convert(T value) { return std::to_string(value); }
 };
 
@@ -152,7 +152,7 @@ template <typename T>
 requires (std::is_integral_v<std::underlying_type_t<T>>)
 class string_converter<T> {
     public:
-        static constexpr bool is_convertable() { return true; };
+        static constexpr bool is_convertible() { return true; };
         static std::string convert(T value) { return std::to_string(to_underlying(value)); }
 };
 
@@ -488,7 +488,7 @@ class expected {
         constexpr T& value() & {
             if (!m_has_value) {
                 std::string err = "expected: no value";
-                if constexpr (string_converter<E>::is_convertable()) {
+                if constexpr (string_converter<E>::is_convertible()) {
                     err += " (error "s + string_converter<E>::convert(error()) + ")"s;
                 }
                 throw std::runtime_error(err);
@@ -502,7 +502,7 @@ class expected {
         constexpr T&& value() && {
             if (!m_has_value) {
                 std::string err = "expected: no value";
-                if constexpr (string_converter<E>::is_convertable()) {
+                if constexpr (string_converter<E>::is_convertible()) {
                     err += " (error "s + string_converter<E>::convert(error()) + ")"s;
                 }
                 throw std::runtime_error(err);
@@ -516,7 +516,7 @@ class expected {
         constexpr const T& value() const & {
             if (!m_has_value) {
                 std::string err = "expected: no value";
-                if constexpr (string_converter<E>::is_convertable()) {
+                if constexpr (string_converter<E>::is_convertible()) {
                     err += " (error "s + string_converter<E>::convert(error()) + ")"s;
                 }
                 throw std::runtime_error(err);
@@ -529,6 +529,13 @@ class expected {
         }
         constexpr T& operator*() { return value(); }
         constexpr T* operator->() { return &value(); }
+
+        constexpr T& get_value() & noexcept { return m_data.value; }
+        constexpr E& get_error() & noexcept { return m_data.error; }
+        constexpr T&& get_value() && noexcept { return std::move(m_data.value); }
+        constexpr E&& get_error() && noexcept { return std::move(m_data.error); }
+        constexpr const T& get_value() const & noexcept { return m_data.value; }
+        constexpr const E& get_error() const & noexcept { return m_data.error; }
 
         explicit constexpr operator bool() const noexcept { return has_value(); }
         
@@ -573,8 +580,13 @@ class expected {
         }
 
         template <typename U>
-        requires std::is_convertible_v<U, T>
-        constexpr T value_or(U value) {
+        constexpr T value_or(U&& value) const & {
+            if (!m_has_value) return value;
+            return m_data.value;
+        }
+
+        template <typename U>
+        constexpr T value_or(U&& value) && {
             if (!m_has_value) return value;
             return m_data.value;
         }
@@ -641,7 +653,7 @@ class expected<void, E> {
         constexpr void value() const {
             if (!m_has_value) {
                 std::string err = "expected: no value";
-                if constexpr (string_converter<E>::is_convertable()) {
+                if constexpr (string_converter<E>::is_convertible()) {
                     err += " (error "s + string_converter<E>::convert(error()) + ")"s;
                 }
                 throw std::runtime_error(err);
@@ -659,6 +671,10 @@ class expected<void, E> {
             if (m_has_value) throw std::runtime_error("expected: no error");
             return m_data.error;
         }
+        
+        constexpr E& get_error() & noexcept { return m_data.error; }
+        constexpr E&& get_error() && noexcept { return std::move(m_data.error); }
+        constexpr const E& get_error() const & noexcept { return m_data.error; }
 
         explicit constexpr operator bool() const noexcept { return has_value(); }
         

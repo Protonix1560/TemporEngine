@@ -170,15 +170,22 @@ void Scheduler::shutdown() {
         std::lock_guard<std::mutex> lock(mMutex);
         mInitialised = false;
     }
-    for (auto [id, thread] : mThreads) {
+    for (auto& [id, thread] : mThreads) {
         thread->thread.request_stop();
+        thread->queue.notify();
         mLogger.trace() << "Requested thread " << thread->id << " to stop";
     }
     mShortQueue.notify();
-    for (auto [id, thread] : mThreads) {
-        mLogger.trace() << "Joining thread " << thread->id;
-        thread->thread.join();
+    for (auto& [id, thread] : mThreads) {
+        if (thread->thread.joinable()) {
+            mLogger.trace() << "Joining thread " << thread->id;
+            thread->thread.join();
+        }
+        thread->queue.clear();
     }
+    mShortQueue.clear();
+    // Clearing queues so that there isn't a cycle: JobEntry.longThread->Thread.queue.mLaunches[N].SharedMeta.entry->JobEntry...
+    mLogger.info() << "Scheduler shut down";
 }
 
 Scheduler::~Scheduler() {

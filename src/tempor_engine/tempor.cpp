@@ -146,22 +146,22 @@ TprResult TemporEngine::runtimeInit() {
             *mpSched, mRunResult
         );
 
-        IGraphicsDevice* localGDev = constructService<PGraphicsDevice>(info.factory(
-        Logger(mLogger.value()).setPrefix(format_sequence{} << (type_name_v_s<PGraphicsDevice> + ": "_ces)),
+        IGraphicsDevice* localGDev = constructService<std::unique_ptr<IGraphicsDevice>>(info.factory(
+        Logger(mLogger.value()).setPrefix(format_sequence{} << (type_name_v_s<std::unique_ptr<IGraphicsDevice>> + ": "_ces)),
             *mpFileSys, *localWindowing, *mpSettings, *mpSceneGraph, *mpSched, *mpAssetStore, mRunResult, 0
         )).get();
 
         if (auto r = localWindowing->init(localGDev, info.graphics); r != TPR_SUCCESS) {
             mLogger->error() << "Failed to initialize Windowing [" << r << "]";
             mServHolder.destruct<Windowing>();
-            mServHolder.destruct<PGraphicsDevice>();
+            mServHolder.destruct<std::unique_ptr<IGraphicsDevice>>();
             continue;
         }
 
         if (auto r = localGDev->init(); r != TPR_SUCCESS) {
             mLogger->error() << "Failed to initialize Graphics Device [" << r << "]";
             mServHolder.destruct<Windowing>();
-            mServHolder.destruct<PGraphicsDevice>();
+            mServHolder.destruct<std::unique_ptr<IGraphicsDevice>>();
             continue;
         }
 

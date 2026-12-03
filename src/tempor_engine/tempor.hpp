@@ -20,6 +20,7 @@
 #include "scheduler.hpp"
 #include "log_entry.hpp"
 #include "output_sink.hpp"
+#include "misc/type_pack.hpp"
 
 #include <atomic>
 #include <csignal>
@@ -80,17 +81,11 @@ struct service_buffer {
         bool m_alive = false;
 };
 
-template<typename...>
-struct are_unique : std::true_type {};
-
-template<typename T, typename... Rest>
-struct are_unique<T, Rest...> : std::bool_constant<(!std::is_same_v<T, Rest> && ...) && are_unique<Rest...>::value> {};
-
 template <typename... Ts>
 class service_singleton_holder : public service_buffer<Ts>... {
     public:
         service_singleton_holder() {
-            static_assert((are_unique<Ts...>::value), "service_singleton_holder: all types must be unique");
+            static_assert((types_unique<Ts...>::value), "service_singleton_holder: all types must be unique");
             static_assert((std::is_nothrow_destructible_v<Ts> && ...), "service_singleton_holder: all types must have a non-throwing destructor");
         }
 
@@ -196,9 +191,9 @@ class TemporEngine {
             TprResult fs_remove(const char* path) noexcept;
             TprResult fs_move(const char* path, const char* newPath) noexcept;
             // win
-            TprResult win_openWindow(const TprWindowCreateInfo* pInfo, TprWindow* pWindow) noexcept;
+            TprResult win_createWindow(const TprWindowCreateInfo* pInfo, TprWindow* pWindow) noexcept;
             TprResult win_createWindowCapability(TprWindow window, TprWindowCapabilityFlags mask, TprWindow* pWindow) noexcept;
-            void win_closeWindow(TprWindow window) noexcept;
+            void win_destroyWindow(TprWindow window) noexcept;
             TprResult win_createAction(const TprActionCreateInfo* pInfo, TprAction* pAction) noexcept;
             TprResult win_bindActionWindow(TprAction action, TprWindow window) noexcept;
             TprResult win_unbindActionWindow(TprAction action, TprWindow window) noexcept;
@@ -307,7 +302,7 @@ class TemporEngine {
         void runtimeShutdown();
 
         service_singleton_holder<
-            OutputSink, Filesystem, Settings, Windowing, PGraphicsDevice,
+            OutputSink, Filesystem, Settings, Windowing, std::unique_ptr<IGraphicsDevice>,
             AssetStore, SceneGraph, PluginLoader, Scheduler
         > mServHolder;
 

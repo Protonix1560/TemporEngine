@@ -10,22 +10,34 @@
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_hints.h>
+#include <SDL3/SDL_init.h>
+#include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_scancode.h>
+#include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_timer.h>
 #include <SDL3/SDL_video.h>
 #include <SDL3/SDL_vulkan.h>
+
+#include <vulkan/vulkan_core.h>
 
 #include <cassert>
 #include <exception>
 #include <memory>
 #include <mutex>
-#include <string_view>
 #include <unordered_set>
 #include <variant>
+#include <cstring>
+#include <atomic>
+#include <vector>
+#include <cstdint>
+#include <optional>
+#include <utility>
+#include <algorithm>
+#include <unordered_map>
+#include <span>
 
 
-
-Windowing::Windowing(Logger logger, Scheduler& rSched, std::atomic<TprResult>& rRunResult)
+Windowing::Windowing(const Logger& logger, Scheduler& rSched, std::atomic<TprResult>& rRunResult)
     : mLogger(logger), mrSched(rSched), mrRunResult(rRunResult),
     mKeyMap({
         {SDL_SCANCODE_A, TPR_KEY_A},
@@ -141,22 +153,19 @@ Windowing::Windowing(Logger logger, Scheduler& rSched, std::atomic<TprResult>& r
         {SDL_BUTTON_X2, TPR_MOUSE_BUTTON5}
     }) {}
 
-TprResult Windowing::init(IGraphicsDevice* pIGD, GraphicsAPI graphics) {
-    assert(threadInfo.mainThread);
 
+TprResult Windowing::init(GraphicsAPI graphics) {
+    assert(threadInfo.mainThread);
     std::lock_guard<std::mutex> lock(mMutex);
     assert(!mInitialised);
-
-    mpGDev = pIGD;
+    mInitialised = true;
     mGraphics = graphics;
-
-    // TODO: allow user to hint whatever API they want to use
-    // SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "wayland");
 
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         mLogger.error() << "SDL_InitSubSystem(SDL_INIT_VIDEO) failed: " << SDL_GetError();
         return TPR_ERROR_NOT_LOADED;
     }
+    mLogger.debug() << "Initialised SDL";
     
     switch (mGraphics) {
         case GraphicsAPI::None:
@@ -169,12 +178,10 @@ TprResult Windowing::init(IGraphicsDevice* pIGD, GraphicsAPI graphics) {
 
         case GraphicsAPI::Vulkan: {
             mLogger.debug(TPR_LOG_STYLE_TIMESTAMP1) << "Initializing with Vulkan";
-
             if (!SDL_Vulkan_LoadLibrary(nullptr)) {
                 mLogger.error() << "SDL_Vulkan_LoadLibrary(nullptr) failed: " << SDL_GetError();
                 return TPR_ERROR_NOT_LOADED;
             }
-
             Uint32 extensionCount;
             auto p = SDL_Vulkan_GetInstanceExtensions(&extensionCount);
             if (!p) {
@@ -182,7 +189,11 @@ TprResult Windowing::init(IGraphicsDevice* pIGD, GraphicsAPI graphics) {
                 return TPR_ERROR_NOT_LOADED;
             }
             mVkInstanceExtensions.resize(extensionCount);
-            memcpy(mVkInstanceExtensions.data(), p, extensionCount * sizeof(const char*));
+            memcpy(
+                reinterpret_cast<void*>(mVkInstanceExtensions.data()),
+                reinterpret_cast<const void* const>(p),
+                extensionCount * sizeof(const char*)
+            );
             {
                 auto l = mLogger.trace();
                 l << "Required Vulkan instance extensions:\n";
@@ -191,7 +202,7 @@ TprResult Windowing::init(IGraphicsDevice* pIGD, GraphicsAPI graphics) {
                     if (ext != mVkInstanceExtensions.back()) l << ";\n";
                 }
             }
-
+            mLogger.debug() << "Initialised Vulkan";
             break;
         }
     }
@@ -226,12 +237,10 @@ TprResult Windowing::init(IGraphicsDevice* pIGD, GraphicsAPI graphics) {
         }
     }
 
-    mInitialised = true;
-
     return TPR_SUCCESS;
 }
 
-Windowing::~Windowing() noexcept {
+void Windowing::shutdown() {
     assert(threadInfo.mainThread);
     std::lock_guard<std::mutex> lock(mMutex);
     if (mInitialised) {
@@ -241,12 +250,18 @@ Windowing::~Windowing() noexcept {
         switch (mGraphics) {
             case GraphicsAPI::Vulkan: {
                 SDL_Vulkan_UnloadLibrary();
+                mLogger.debug() << "Unloaded Vulkan";
                 break;
             }
             default: break;
         }
         SDL_Quit();
+        mLogger.debug() << "Shut down SDL";
     }
+}
+
+Windowing::~Windowing() noexcept {
+    if (!mInitialised) shutdown();
 }
 
 
@@ -270,7 +285,7 @@ TprResult Windowing::update() {
                         }
                         if (q.hidden) flags |= SDL_WINDOW_HIDDEN;
                         if (!q.unresizable) flags |= SDL_WINDOW_RESIZABLE;
-                        auto* window = SDL_CreateWindow(q.title.data(), static_cast<int>(q.width), static_cast<int>(q.height), flags);
+                        auto* window = SDL_CreateWindow(q.title, static_cast<int>(q.width), static_cast<int>(q.height), flags);
                         q.window.emplace(window);
                         if (!window) {
                             mLogger.panic() << "SDL_CreateWindow failed: " << SDL_GetError();
@@ -338,7 +353,7 @@ void Windowing::processEvents() {
     int eventCount = SDL_PeepEvents(nullptr, 0, SDL_PEEKEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST);
     if (eventCount == -1) return;
     std::vector<SDL_Event> events(eventCount);
-    SDL_PeepEvents(events.data(), events.size(), SDL_GETEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST);
+    SDL_PeepEvents(events.data(), static_cast<int>(events.size()), SDL_GETEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST);
 
     for (auto& [handle, entryWeak] : mActionEntries) {
         auto entry = entryWeak.lock();
@@ -379,7 +394,7 @@ void Windowing::processEvents() {
             default: continue;
         }
 
-        for (auto actionWeak : window->actions) {
+        for (const auto& actionWeak : window->actions) {
             auto action = actionWeak.lock();
             if (action) {
                 if (action->profile.device == device) {
@@ -404,6 +419,8 @@ void Windowing::processEvents() {
                         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
                             raw = {static_cast<float>(event.window.data1), static_cast<float>(event.window.data2), 0.0f, 0.0f};
                             break;
+                        default:
+                            continue;
                     }
                     if (
                         raw.x == action->currAbsState.vector.x &&
@@ -426,10 +443,10 @@ void Windowing::processEvents() {
                             break;
 
                         case TPR_ACTION_VALUE_MODE_DERIVATIVE:
-                            measure.x = (raw.x - action->currAbsState.vector.x) / (static_cast<float>(timepoint - action->currAbsState.timepoint) * 1e-9);
-                            measure.y = (raw.y - action->currAbsState.vector.y) / (static_cast<float>(timepoint - action->currAbsState.timepoint) * 1e-9);
-                            measure.z = (raw.z - action->currAbsState.vector.z) / (static_cast<float>(timepoint - action->currAbsState.timepoint) * 1e-9);
-                            measure.w = (raw.w - action->currAbsState.vector.w) / (static_cast<float>(timepoint - action->currAbsState.timepoint) * 1e-9);
+                            measure.x = (raw.x - action->currAbsState.vector.x) / (static_cast<float>(timepoint - action->currAbsState.timepoint) * 1e-9f);
+                            measure.y = (raw.y - action->currAbsState.vector.y) / (static_cast<float>(timepoint - action->currAbsState.timepoint) * 1e-9f);
+                            measure.z = (raw.z - action->currAbsState.vector.z) / (static_cast<float>(timepoint - action->currAbsState.timepoint) * 1e-9f);
+                            measure.w = (raw.w - action->currAbsState.vector.w) / (static_cast<float>(timepoint - action->currAbsState.timepoint) * 1e-9f);
                             break;
 
                         default: break;
@@ -462,18 +479,13 @@ expected<TprWindow, TprResult> Windowing::openWindow(const TprWindowCreateInfo& 
             std::unique_lock<std::mutex> queryLock(mQueryMutex);
             if (!mEventLoopInOrder) return unexpected(TPR_ERROR_NOT_LOADED);
             mMainThreadQueries.emplace_back(CreateWindowQuery{
-                entry, std::string_view(info.name), info.width, info.height,
+                entry, info.name, info.width, info.height,
                 (info.flags & TPR_CREATE_WINDOW_HIDDEN_FLAG_BIT) != 0,
                 (info.flags & TPR_CREATE_WINDOW_UNRESIZEABLE_FLAG_BIT) != 0
             });
             mQueryCv.wait(queryLock, [&]() { return entry.has_value(); });
         }
         if (!entry.has_value() || !entry->valid()) return unexpected(TPR_PANIC);
-        if (auto r = mpGDev->registerWindow(WindowIdentity(entry.value().window)); r != TPR_SUCCESS) {
-            std::lock_guard<std::mutex> queryLock(mQueryMutex);
-            mMainThreadQueries.emplace_back(DestroyWindowQuery{entry.value().window});
-            return unexpected(r);
-        }
         SDL_Window* window = entry->window;
         auto handle = mWindows.insert_or_assign(
             mWindowCounter, WindowHandle{std::make_shared<WindowEntry>(std::move(entry.value()))}
@@ -517,7 +529,7 @@ expected<TprWindow, TprResult> Windowing::createWindowCapability(TprWindow windo
     }
 }
 
-void Windowing::closeWindow(TprWindow window) noexcept {
+void Windowing::destroyWindow(TprWindow window) noexcept {
     if (get_basic_handle_type(window) != handle_type::window) return;
     std::lock_guard<std::mutex> lock(mMutex);
     assert(mInitialised);
@@ -527,14 +539,11 @@ void Windowing::closeWindow(TprWindow window) noexcept {
         auto entry = it->second.entry;
         mWindows.erase(it);
         if (entry.use_count() == 1) {
-            mpGDev->unregisterWindow(WindowIdentity(entry->window));
             mWindowEntries.erase(entry->window);
-            {
-                std::lock_guard<std::mutex> lock(mQueryMutex);
-                if (mEventLoopInOrder) mMainThreadQueries.emplace_back(DestroyWindowQuery{std::move(*entry.get())});
-            }
+            std::lock_guard<std::mutex> lock(mQueryMutex);
+            if (mEventLoopInOrder) mMainThreadQueries.emplace_back(DestroyWindowQuery{std::move(*entry.get())});
         }
-        mLogger.debug() << "Closed Window " << get_basic_handle_index(window);
+        mLogger.debug() << "Destroyed Window " << get_basic_handle_index(window);
 
     } catch (const std::exception& e) {
         mLogger.panic() << "Exception: " << e.what();
@@ -674,7 +683,7 @@ expected<TprAction, TprResult> Windowing::forkAction(TprAction action) noexcept 
         auto& action = mActions.insert_or_assign(
             mActionCounter, ActionHandle{std::make_shared<ActionEntry>(*it->second.entry.get())}
         ).first->second;
-        for (auto windowWeak : action.entry->windows) {
+        for (const auto& windowWeak : action.entry->windows) {
             auto window = windowWeak.lock();
             if (window) {
                 window->actions.insert(action.entry);
@@ -729,7 +738,7 @@ void Windowing::destroyAction(TprAction action) noexcept {
         auto entry = it->second.entry;
         mActions.erase(it);
         if (entry.use_count() == 1) {
-            for (auto windowWeak : entry->windows) {
+            for (const auto& windowWeak : entry->windows) {
                 auto window = windowWeak.lock();
                 if (window) {
                     window->actions.erase(entry);
@@ -855,12 +864,12 @@ TprJob Windowing::getInputUpdateJob() noexcept {
     if (!jobExp.has_value()) {
         mrRunResult.store(TPR_PANIC);
         return {};
+    } else {
+        return jobExp.value();
     }
-    return jobExp.value();
 }
 
-
-expected<WindowIdentity, TprResult> Windowing::getWindowIdentity(TprWindow window) {
+expected<WindowIdentity, TprResult> Windowing::getWindowWrapper(TprWindow window) {
     std::lock_guard<std::mutex> lock(mMutex);
     if (get_basic_handle_type(window) != handle_type::window) return unexpected(TPR_ERROR_INVALID_VALUE);
     auto it = mWindows.find(get_basic_handle_index(window));

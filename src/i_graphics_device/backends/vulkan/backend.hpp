@@ -18,6 +18,7 @@
 #include <limits>
 #include <memory>
 #include <set>
+#include <type_traits>
 #include <unordered_map>
 #include <vector>
 #include <mutex>
@@ -137,10 +138,7 @@ struct Buffer : private BufferResources {
 
 class VulkanBackend : public IGraphicsDevice {
     public:
-        VulkanBackend(
-            const Logger& logger, Filesystem& rFileSys, Windowing& rWinMan, Settings& rSettings, SceneGraph& rScGr,
-            Scheduler& rSched, AssetStore& rAstr, std::atomic<TprResult>& rRunResult, uint32_t packedEngineVersion
-        );
+        VulkanBackend(GraphicsDeviceArgs& args);
         ~VulkanBackend() noexcept;
 
         TprResult init() override;
@@ -160,11 +158,9 @@ class VulkanBackend : public IGraphicsDevice {
         TprJob getRenderJob() noexcept override;
         TprJob getRenderSignalJob() noexcept override;
         TprComponent getComponentRenderable() noexcept override;
-        
-        TprResult registerWindow(WindowIdentity id) override;
-        void unregisterWindow(WindowIdentity id) override;
-        TprResult loadMesh(MeshIdentity id) override;
-        TprResult unloadMesh(MeshIdentity id) override;
+
+        TprResult registerWindow(TprWindow window) noexcept override;
+        void unregisterWindow(TprWindow window) noexcept override;
 
     private:
         #pragma region structs
@@ -376,11 +372,10 @@ class VulkanBackend : public IGraphicsDevice {
             };
 
             struct WindowEntry {
-                WindowIdentity id;
+                WindowWrapper windowWrapper;
                 VkSurfaceKHR surface = VK_NULL_HANDLE;
                 Swapchain swapchain;
                 VkExtent2D extent;
-                RenderPass renderPass;
                 std::vector<VkSemaphore> imageAvailableSemaphores;
                 std::vector<std::weak_ptr<RenderTargetEntry>> renderTargets;
             };
@@ -412,10 +407,10 @@ class VulkanBackend : public IGraphicsDevice {
                 std::vector<std::weak_ptr<RenderTargetSetEntry>> sets;
                 std::weak_ptr<DepthDomainEntry> depthDomain;
                 WindowEntry* windowContext;
-                std::vector<IndirectDraws> draws;
                 FullBuffer indirectDrawBuffer;
                 TprViewport viewport;
                 TprScissor scissor;
+                RenderPass renderPass;
 
                 RenderTargetEntry() = default;
                 RenderTargetEntry(
@@ -549,8 +544,8 @@ class VulkanBackend : public IGraphicsDevice {
         #pragma endregion  // structs
 
 
-        TprResult ensureSwapchain(WindowEntry& ctx);
-        void freeSwapchain(WindowEntry& ctx);
+        TprResult ensureSwapchain(WindowEntry& ctx) noexcept;
+        void freeSwapchain(WindowEntry& ctx) noexcept;
 
         expected<uint32_t, TprResult> findMemoryType(const VkMemoryRequirements& requirements, VkMemoryPropertyFlags property);
         expected<Allocation, TprResult> allocateMemory(
@@ -636,10 +631,10 @@ class VulkanBackend : public IGraphicsDevice {
 
         std::unordered_map<MeshIdentity, MeshEntry> mMeshes;
 
-        std::set<std::weak_ptr<PartialBuffer>, std::owner_less<std::weak_ptr<PartialBuffer>>> mIndexBuffers;
-        std::set<std::weak_ptr<PartialBuffer>, std::owner_less<std::weak_ptr<PartialBuffer>>> mVertexBuffers;
+        std::vector<std::shared_ptr<PartialBuffer>> mIndexBuffers;
+        std::vector<std::shared_ptr<PartialBuffer>> mVertexBuffers;
 
-        std::unordered_map<WindowIdentity, WindowEntry> mWindowContexts;
+        std::unordered_map<uint32_t, WindowEntry> mWindows;
 
         std::unordered_map<uint32_t, DepthDomainHandle> mDepthDomains;
         std::vector<std::weak_ptr<DepthDomainEntry>> mDepthDomainOrder;
@@ -651,6 +646,8 @@ class VulkanBackend : public IGraphicsDevice {
         std::unordered_map<uint32_t, EntityImageHandle> mEntityImages;
         uint32_t mEntityImageCounter = 0;
 };
+
+static_assert(std::is_move_constructible_v<std::default_delete<VulkanBackend>>);
 
 
 #endif  // I_GRAPHICS_DEVICE_BACKENDS_VULKAN_BACKEND_HPP_
